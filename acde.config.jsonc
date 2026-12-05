@@ -1,27 +1,143 @@
 {
   "$schema": "./acde.config.schema.json",
-  // A window app: a plain web page (index.html), with an optional backend in server.ts. System features come from
-  // acde:* modules (import { fs } from 'acde:fs'), granted by capabilities. For editor types write
-  // /// <reference types="@acde/api/app" /> (the app modules; shell modules are only for desktops and their own apps).
   "type": "app",
-  "id": "my-app",
-  "label": "My App",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
-  // copied into the package at build time.
-  "icon": "application-x-executable",
+  "id": "restic",
+  "label": "Restic Backup",
+  "icon": "public/restic-icon.svg",
   "entry": "index.html",
-  // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
-  // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
-  // "fs": { "roots": ["documents"] }
-  // (desktop, documents, downloads, music, pictures, videos).
+  "size": [1280, 820],
+  "heapMb": 512,
+  "multiple": false,
   "capabilities": {},
-  // optional: capabilities the app can run without; they are not imported statically but taken with
-  // await import('acde:<name>'), which rejects where the platform lacks them.
   "optional": [],
-  // services: desktop services the app uses (import 'acde:<name>'); not the name of a system module.
   "services": [],
-  // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
-  // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  "backend": {
+    "entry": "src/server.ts",
+    "port": 8080,
+    "files": ["bin"]
+  },
+  "actions": [
+    {
+      "name": "get_status",
+      "description": "Get restic binary version, saved backup repositories (unlock status), backup profiles, active jobs, and default local paths.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "init_repository",
+      "description": "Initialize a new encrypted local restic backup repository at repoPath with the supplied password (never stored on disk).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repoPath": { "type": "string", "description": "Local directory path for the new restic repository." },
+          "password": { "type": "string", "description": "Repository encryption password (held in memory only, never persisted to disk)." },
+          "name": { "type": "string", "description": "Optional friendly display name for this repository." }
+        },
+        "required": ["repoPath", "password"]
+      }
+    },
+    {
+      "name": "run_backup",
+      "description": "Back up a local source directory into an unlocked (or password-provided) restic repository with real-time progress and JSON summary.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repoPath": { "type": "string", "description": "Target restic repository path." },
+          "sourcePath": { "type": "string", "description": "Local directory or file path to back up." },
+          "password": { "type": "string", "description": "Repository password if not already unlocked in this session." },
+          "tags": { "type": "array", "items": { "type": "string" }, "description": "Optional tags to attach to the snapshot." },
+          "excludes": { "type": "array", "items": { "type": "string" }, "description": "Optional exclude glob patterns." },
+          "dryRun": { "type": "boolean", "description": "If true, simulate the backup without writing a snapshot." }
+        },
+        "required": ["repoPath", "sourcePath"]
+      }
+    },
+    {
+      "name": "list_snapshots",
+      "description": "List all snapshots stored in a restic repository.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repoPath": { "type": "string", "description": "Restic repository path." },
+          "password": { "type": "string", "description": "Repository password if not already unlocked in this session." }
+        },
+        "required": ["repoPath"]
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "browse_snapshot_files",
+      "description": "Browse files and directories inside a specific restic snapshot.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repoPath": { "type": "string", "description": "Restic repository path." },
+          "snapshotId": { "type": "string", "description": "Snapshot ID (short or full, or 'latest')." },
+          "password": { "type": "string", "description": "Repository password if not already unlocked." },
+          "subPath": { "type": "string", "description": "Optional path filter prefix inside the snapshot." }
+        },
+        "required": ["repoPath", "snapshotId"]
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "restore_files",
+      "description": "Restore a specific file, directory, or entire snapshot from a restic repository to a local target directory.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repoPath": { "type": "string", "description": "Restic repository path." },
+          "snapshotId": { "type": "string", "description": "Snapshot ID to restore from." },
+          "targetPath": { "type": "string", "description": "Destination local directory path for restored files." },
+          "includePath": { "type": "string", "description": "Optional specific file or directory path inside the snapshot to restore." },
+          "password": { "type": "string", "description": "Repository password if not already unlocked." }
+        },
+        "required": ["repoPath", "snapshotId", "targetPath"]
+      }
+    },
+    {
+      "name": "diff_snapshots",
+      "description": "Compare two restic snapshots to inspect added, modified, and removed files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repoPath": { "type": "string", "description": "Restic repository path." },
+          "snapshotA": { "type": "string", "description": "First (older) snapshot ID." },
+          "snapshotB": { "type": "string", "description": "Second (newer) snapshot ID." },
+          "password": { "type": "string", "description": "Repository password if not already unlocked." }
+        },
+        "required": ["repoPath", "snapshotA", "snapshotB"]
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    },
+    {
+      "name": "get_repo_stats",
+      "description": "Compute repository restore size, raw deduplicated storage size, deduplication ratio, and optionally run repository integrity check.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repoPath": { "type": "string", "description": "Restic repository path." },
+          "password": { "type": "string", "description": "Repository password if not already unlocked." },
+          "runCheck": { "type": "boolean", "description": "If true, also execute 'restic check' to verify repository integrity." }
+        },
+        "required": ["repoPath"]
+      },
+      "annotations": {
+        "readOnly": true
+      }
+    }
+  ]
 }
