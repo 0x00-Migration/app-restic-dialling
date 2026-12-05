@@ -623,7 +623,6 @@ function renderBackupTab(repo) {
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">目录备份</h3>
-            <button type="button" class="btn btn-sm" id="btn-create-sample" aria-label="生成示例目录">生成示例目录</button>
           </div>
           ${!repo ? `<div class="alert alert-warn">请先在左侧初始化新仓库或打开已有仓库。</div>` : (!repo.unlocked ? `
             <div class="alert alert-warn">
@@ -637,6 +636,7 @@ function renderBackupTab(repo) {
               <div class="input-group">
                 <input type="text" id="backup-source-input" class="input mono" value="${escapeHtml(state.backupSource)}" placeholder="/path/to/folder" aria-label="要备份的源目录路径" />
                 <button type="button" class="btn" id="btn-browse-source">浏览</button>
+                <button type="button" class="btn btn-secondary" id="btn-create-sample" aria-label="生成示例目录" title="在应用数据目录创建示例文件">示例目录</button>
               </div>
             </div>
             <div class="form-row">
@@ -680,7 +680,6 @@ function renderBackupTab(repo) {
       <div class="card">
         <div class="card-header">
           <h3 class="card-title">最近记录</h3>
-          <span class="muted">存在本地状态文件，不含密码</span>
         </div>
         ${history.length === 0 ? `<p class="muted">暂无任务记录。</p>` : `
           <div class="table-wrap">
@@ -909,13 +908,14 @@ function render() {
         return;
     }
     const repo = getActiveRepo();
+    const verMatch = String(st.version || "").match(/restic\s+([\d.]+)/i);
+    const shortVer = verMatch ? `v${verMatch[1]}` : "v0.20.0";
     appEl.innerHTML = `
       <header class="topbar">
         <div class="brand">
           <img src="/restic-icon.svg" alt="Restic" />
-          <span>Restic Backup</span>
-          <span class="badge badge-primary">${escapeHtml(st.version)}</span>
-          <span class="badge">${escapeHtml(st.platform)}</span>
+          <span>Restic</span>
+          <span class="muted mono" style="font-weight:500;">${escapeHtml(shortVer)}</span>
         </div>
         <div class="topbar-right">
           ${repo ? `<span class="badge ${repo.unlocked ? "badge-ok" : "badge-warn"}">${repo.unlocked ? "已解锁" : "已锁定"} · ${escapeHtml(repo.name)}</span>` : ""}

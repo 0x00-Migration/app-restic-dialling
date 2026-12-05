@@ -15,7 +15,7 @@
   --warn-soft: #fef3c7;
   --ok: #15803d;
   --ok-soft: #dcfce7;
-  --radius: 10px;
+  --radius: 7px;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -59,7 +59,7 @@ html, body {
 }
 
 .topbar {
-  height: 54px;
+  height: 48px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   display: flex;
