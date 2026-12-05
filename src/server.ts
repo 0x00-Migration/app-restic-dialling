@@ -88,7 +88,6 @@ function loadState(): PersistedState {
 }
 
 function saveState(st: PersistedState) {
-    // Passwords are NEVER included in PersistedState or written to disk.
     const tmp = `${STATE_FILE}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(st, null, 2), "utf8");
     fs.renameSync(tmp, STATE_FILE);
@@ -96,7 +95,7 @@ function saveState(st: PersistedState) {
 
 let appState = loadState();
 
-// In-memory ONLY password map (cleared when repo is locked or process exits; NEVER written to disk).
+// 密码仅存进程内存，不写盘
 const unlockedPasswords = new Map<string, string>();
 
 function normalizeRepoPath(p: string): string {
@@ -217,9 +216,6 @@ async function getResticVersion(): Promise<string> {
     return res;
 }
 
-// ============================================================
-// Live Streaming Job Manager (SSE + Polling)
-// ============================================================
 interface LiveJob {
     id: string;
     type: "backup" | "restore" | "forget" | "check";
@@ -344,9 +340,6 @@ function listRestoredFiles(dir: string, limit = 100): Array<{ path: string; size
     return out;
 }
 
-// ============================================================
-// HTTP Helpers
-// ============================================================
 function sendJson(res: http.ServerResponse, status: number, data: unknown) {
     const body = Buffer.from(JSON.stringify(data), "utf8");
     res.writeHead(status, {
@@ -392,15 +385,11 @@ function extractErrorMsg(stderr: string, stdout: string): string {
     return raw.slice(0, 400);
 }
 
-// ============================================================
-// API Route Handler
-// ============================================================
 async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = new URL(req.url || "/", "http://acde.local");
     const pathname = url.pathname;
     const method = req.method || "GET";
 
-    // 1. Status
     if (method === "GET" && pathname === "/api/status") {
         const version = await getResticVersion();
         const defaultRepoPath = path.join(DATA_DIR, "default-repo");
@@ -430,7 +419,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         });
     }
 
-    // 2. Preferences (theme)
     if (method === "POST" && pathname === "/api/prefs") {
         const body = await readJsonBody(req);
         if (body.theme === "dark" || body.theme === "light") {
@@ -440,7 +428,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true, theme: appState.theme });
     }
 
-    // 3. Filesystem Browser & Sample Creator
     if (method === "GET" && pathname === "/api/fs/browse") {
         const rawPath = url.searchParams.get("path") || DATA_DIR;
         const target = normalizeRepoPath(rawPath) || DATA_DIR;
@@ -507,20 +494,19 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         fs.mkdirSync(path.join(target, "assets"), { recursive: true });
         fs.writeFileSync(
             path.join(target, "README.txt"),
-            `Restic Dopame OS 示例备份源目录\n创建时间：${new Date().toISOString()}\n用于演示初始化、增量备份、快照浏览与单文件恢复。\n`,
+            `示例备份目录\n创建时间：${new Date().toISOString()}\n`,
             "utf8"
         );
         fs.writeFileSync(
             path.join(target, "notes", "project-plan.md"),
-            `# 备份演练文档\n\n- 目标：验证 restic 去重快照与单文件精准恢复。\n- 版本时间戳：${Date.now()}\n`,
+            `# 备份记录\n\n- 更新时间戳：${Date.now()}\n`,
             "utf8"
         );
         fs.writeFileSync(
             path.join(target, "notes", "config.json"),
-            JSON.stringify({ app: "restic-dopame", compression: "auto", verified: true, updatedAt: new Date().toISOString() }, null, 2),
+            JSON.stringify({ app: "restic", compression: "auto", updatedAt: new Date().toISOString() }, null, 2),
             "utf8"
         );
-        // Create a deterministic 256 KB binary fixture so backup progress & dedup stats are meaningful
         const buf = Buffer.alloc(256 * 1024);
         for (let i = 0; i < buf.length; i++) buf[i] = (i * 31 + 17) & 0xff;
         fs.writeFileSync(path.join(target, "assets", "sample-data.bin"), buf);
@@ -532,7 +518,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         });
     }
 
-    // 4. Repository Init / Open / Lock / Forget-from-list
     if (method === "POST" && pathname === "/api/repos/init") {
         const body = await readJsonBody(req);
         const repoPath = normalizeRepoPath(body.repoPath);
@@ -621,7 +606,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true });
     }
 
-    // 5. List Snapshots
     if (method === "GET" && pathname === "/api/snapshots") {
         const repoPath = normalizeRepoPath(url.searchParams.get("repoPath") || "");
         if (!repoPath) return sendJson(res, 400, { ok: false, error: "缺少 repoPath" });
@@ -635,7 +619,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true, repoPath, snapshots });
     }
 
-    // 6. Browse Snapshot Files (restic ls --json)
     const lsMatch = pathname.match(/^\/api\/snapshots\/([^/]+)\/ls$/);
     if (method === "GET" && lsMatch) {
         const snapshotId = decodeURIComponent(lsMatch[1]);
@@ -675,7 +658,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         });
     }
 
-    // 7. Backup (Live Streaming Progress + Optional Wait)
     if (method === "POST" && pathname === "/api/backup") {
         const body = await readJsonBody(req);
         const repoPath = normalizeRepoPath(body.repoPath);
@@ -782,7 +764,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true, jobId: job.id, job: serializeJob(job) });
     }
 
-    // 8. Restore (Live Streaming Progress + Optional Wait)
     if (method === "POST" && pathname === "/api/restore") {
         const body = await readJsonBody(req);
         const repoPath = normalizeRepoPath(body.repoPath);
@@ -881,7 +862,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true, jobId: job.id, job: serializeJob(job) });
     }
 
-    // 9. Job Polling & SSE Stream
     const jobStreamMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/stream$/);
     if (method === "GET" && jobStreamMatch) {
         const job = jobs.get(decodeURIComponent(jobStreamMatch[1]));
@@ -910,7 +890,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true, job: serializeJob(job) });
     }
 
-    // 10. New Feature 1: Snapshot Diff Inspector (restic diff --json)
     if (method === "POST" && pathname === "/api/diff") {
         const body = await readJsonBody(req);
         const repoPath = normalizeRepoPath(body.repoPath);
@@ -937,7 +916,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true, snapshotA, snapshotB, changes, statistics: stats });
     }
 
-    // 11. New Feature 2: Retention Policy & Prune Wizard (restic forget --prune --json)
     if (method === "POST" && pathname === "/api/forget") {
         const body = await readJsonBody(req);
         const repoPath = normalizeRepoPath(body.repoPath);
@@ -989,7 +967,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         return sendJson(res, 200, { ok: true, dryRun, prune, groups, rawOutput: resCmd.stdout.slice(0, 4000) });
     }
 
-    // 12. New Feature 3: Repository Health Check & Deduplication Stats
     if (method === "POST" && pathname === "/api/stats") {
         const body = await readJsonBody(req);
         const repoPath = normalizeRepoPath(body.repoPath);
@@ -1030,7 +1007,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
                 id: `check-${Date.now()}`,
                 type: "check",
                 repoPath,
-                detail: `仓库完整性体检 (${checkResult.ok ? "0 错误" : "发现异常"})`,
+                detail: `完整性检查 (${checkResult.ok ? "0 错误" : "发现异常"})`,
                 status: checkResult.ok ? "done" : "error",
                 startedAt,
                 finishedAt: new Date().toISOString(),
@@ -1051,7 +1028,6 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         });
     }
 
-    // 13. New Feature 4: Persistent Backup Profiles (NO passwords saved!)
     if (method === "GET" && pathname === "/api/profiles") {
         return sendJson(res, 200, { ok: true, profiles: appState.profiles });
     }

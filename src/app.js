@@ -1,7 +1,3 @@
-// Restic Backup — Dopame OS 60 FPS Native UI
-// Talks to real bundled restic v0.20.0 CLI via src/server.ts (--json streaming).
-// Repository passwords are entered in UI and held strictly in backend memory (never saved to disk).
-
 const state = {
     status: null,
     activeRepoPath: "",
@@ -177,7 +173,6 @@ function openModal(title, renderBodyFn, footerHtml = "") {
     renderBodyFn(modalRoot.querySelector("#modal-body-slot"));
 }
 
-// Built-in Local Directory Browser Modal
 async function openDirPickerModal({ title = "选择本地目录", initialPath = "", onSelect }) {
     let currentPath = initialPath || state.status?.dataDir || "/";
     openModal(title, (slot) => {
@@ -196,7 +191,7 @@ async function openDirPickerModal({ title = "选择本地目录", initialPath = 
                 <button type="button" class="btn btn-sm" id="dp-data">应用数据目录</button>
                 <button type="button" class="btn btn-sm" id="dp-home">用户主目录</button>
                 <button type="button" class="btn btn-sm" id="dp-tmp">/tmp</button>
-                ${res.parent ? `<button type="button" class="btn btn-sm" id="dp-up">⬆ 上级目录</button>` : ""}
+                ${res.parent ? `<button type="button" class="btn btn-sm" id="dp-up">上级目录</button>` : ""}
               </div>
               <div class="input-group" style="margin-bottom:10px;">
                 <input type="text" class="input mono" id="dp-path-input" value="${escapeHtml(currentPath)}" aria-label="当前路径" />
@@ -207,7 +202,7 @@ async function openDirPickerModal({ title = "选择本地目录", initialPath = 
                 ${dirs.length === 0 ? `<div style="padding:14px;" class="muted">（此目录下没有子目录）</div>` : dirs.map((d) => `
                   <div class="file-row">
                     <button type="button" class="btn btn-sm" style="border:none;background:transparent;padding:2px 4px;font-weight:500;" data-dir="${escapeHtml(d.path)}">
-                      ${d.isResticRepo ? "🗄️" : "📁"} ${escapeHtml(d.name)} ${d.isResticRepo ? '<span class="badge badge-primary">restic 仓库</span>' : ""}
+                      ${escapeHtml(d.name)}/ ${d.isResticRepo ? '<span class="badge badge-primary">restic 仓库</span>' : ""}
                     </button>
                     <button type="button" class="btn btn-sm" data-pick="${escapeHtml(d.path)}">选用</button>
                   </div>
@@ -251,12 +246,11 @@ async function openDirPickerModal({ title = "选择本地目录", initialPath = 
     loadDir(currentPath);
 }
 
-// Init New Repository Modal
 function openInitRepoModal() {
     const defaultPath = state.status?.defaultPaths?.repo || "/tmp/restic-repo";
-    openModal("初始化新 Restic 备份仓库", (slot) => {
+    openModal("初始化新仓库", (slot) => {
         slot.innerHTML = `
-          <div class="alert">🔐 安全约定：仓库加密密码由界面输入并仅暂存在当前进程内存中，<strong>绝不写入磁盘文件</strong>；重启应用后需重新输入密码解锁。</div>
+          <div class="alert">密码仅保存在当前进程内存中，不会写入磁盘，重启应用后需要重新输入。</div>
           <form id="init-repo-form">
             <div class="form-row">
               <label class="form-label" for="init-repo-name">仓库显示名称</label>
@@ -329,9 +323,8 @@ function openInitRepoModal() {
     });
 }
 
-// Open / Unlock Existing Repository Modal
 function openUnlockRepoModal(prefillPath = "") {
-    openModal(prefillPath ? "输入密码解锁仓库" : "打开已有 Restic 仓库", (slot) => {
+    openModal(prefillPath ? "解锁仓库" : "打开已有仓库", (slot) => {
         slot.innerHTML = `
           <form id="unlock-repo-form">
             <div class="form-row">
@@ -342,7 +335,7 @@ function openUnlockRepoModal(prefillPath = "") {
               </div>
             </div>
             <div class="form-row">
-              <label class="form-label" for="unlock-repo-pw">仓库密码（仅内存验证，不写文件）</label>
+              <label class="form-label" for="unlock-repo-pw">仓库密码（仅内存验证，不落盘）</label>
               <input type="password" id="unlock-repo-pw" class="input" required placeholder="输入仓库密码" aria-label="输入仓库密码" />
             </div>
             <div id="unlock-repo-err" class="alert alert-danger" style="display:none"></div>
@@ -385,7 +378,6 @@ function openUnlockRepoModal(prefillPath = "") {
     });
 }
 
-// Restore Dialog Modal
 function openRestoreModal(snapshotId, includePath = "") {
     const repo = getActiveRepo();
     if (!repo || !repo.unlocked) {
@@ -405,7 +397,7 @@ function openRestoreModal(snapshotId, includePath = "") {
               <input type="text" id="restore-include" class="input mono" value="${escapeHtml(includePath)}" placeholder="/path/to/file" aria-label="恢复范围路径" />
             </div>
             <div class="form-row">
-              <label class="form-label" for="restore-target">恢复目标目录（将恢复到另一个目录）</label>
+              <label class="form-label" for="restore-target">恢复目标目录</label>
               <div class="input-group">
                 <input type="text" id="restore-target" class="input mono" value="${escapeHtml(defaultTarget)}" required aria-label="恢复目标目录" />
                 <button type="button" class="btn" id="restore-browse">浏览</button>
@@ -458,7 +450,6 @@ function openRestoreModal(snapshotId, includePath = "") {
     });
 }
 
-// Subscribe to live streaming job progress via SSE (with polling fallback)
 function subscribeToJob(initialJob) {
     if (state.jobEventSource) {
         try { state.jobEventSource.close(); } catch {}
@@ -519,9 +510,6 @@ async function pollJobUntilDone(jobId) {
     }
 }
 
-// ============================================================
-// Render Functions
-// ============================================================
 function renderJobPanel() {
     const j = state.activeJob;
     if (!j) return "";
@@ -534,7 +522,7 @@ function renderJobPanel() {
     return `
       <div class="card" id="live-job-card" aria-label="实时任务进度">
         <div class="card-header">
-          <h3 class="card-title">⚡ 实时任务进度 · ${escapeHtml(j.detail)}</h3>
+          <h3 class="card-title">任务进度 · ${escapeHtml(j.detail)}</h3>
           <div class="flex-row">
             ${statusBadge}
             ${j.status !== "running" ? `<button type="button" class="btn btn-sm" id="btn-dismiss-job">收起</button>` : ""}
@@ -551,9 +539,9 @@ function renderJobPanel() {
         ${j.error ? `<div class="alert alert-danger">${escapeHtml(j.error)}</div>` : ""}
         ${restoredList.length ? `
           <div class="alert">
-            <strong>✅ 恢复目标目录文件清单（${escapeHtml(j.extra.targetPath)}）：</strong>
+            <strong>已恢复文件（${escapeHtml(j.extra.targetPath)}）：</strong>
             <div class="mono" style="font-size:12px;margin-top:6px;max-height:110px;overflow-y:auto;">
-              ${restoredList.filter((f) => !f.isDir).map((f) => `📄 ${escapeHtml(f.path)} (${formatBytes(f.size)})`).join("<br>") || "（目录已创建）"}
+              ${restoredList.filter((f) => !f.isDir).map((f) => `${escapeHtml(f.path)} (${formatBytes(f.size)})`).join("<br>") || "（目录已创建）"}
             </div>
           </div>
         ` : ""}
@@ -570,10 +558,10 @@ function renderBackupTab(repo) {
       <div class="grid-2">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">📦 执行目录备份（实时进度）</h3>
-            <button type="button" class="btn btn-sm" id="btn-create-sample" aria-label="创建示例测试目录">🧪 生成示例源目录</button>
+            <h3 class="card-title">目录备份</h3>
+            <button type="button" class="btn btn-sm" id="btn-create-sample" aria-label="生成示例目录">生成示例目录</button>
           </div>
-          ${!repo ? `<div class="alert alert-warn">请先在左侧点击「＋ 初始化新仓库」或「打开已有仓库」。</div>` : (!repo.unlocked ? `
+          ${!repo ? `<div class="alert alert-warn">请先在左侧初始化新仓库或打开已有仓库。</div>` : (!repo.unlocked ? `
             <div class="alert alert-warn">
               当前仓库 <code>${escapeHtml(repo.path)}</code> 处于锁定状态。
               <button type="button" class="btn btn-sm btn-primary" id="btn-inline-unlock" style="margin-left:8px;">输入密码解锁</button>
@@ -581,40 +569,40 @@ function renderBackupTab(repo) {
           ` : "")}
           <form id="backup-form">
             <div class="form-row">
-              <label class="form-label" for="backup-source-input">要备份的本地源目录或文件</label>
+              <label class="form-label" for="backup-source-input">源目录或文件路径</label>
               <div class="input-group">
                 <input type="text" id="backup-source-input" class="input mono" value="${escapeHtml(state.backupSource)}" placeholder="/path/to/folder" required aria-label="要备份的源目录路径" />
                 <button type="button" class="btn" id="btn-browse-source">浏览</button>
               </div>
             </div>
             <div class="form-row">
-              <label class="form-label" for="backup-tags-input">快照标签（逗号分隔，可选）</label>
-              <input type="text" id="backup-tags-input" class="input" value="${escapeHtml(state.backupTags)}" placeholder="例如：daily, docs" aria-label="快照标签" />
+              <label class="form-label" for="backup-tags-input">标签（逗号分隔，可选）</label>
+              <input type="text" id="backup-tags-input" class="input" value="${escapeHtml(state.backupTags)}" placeholder="如 daily, docs" aria-label="快照标签" />
             </div>
             <div class="form-row">
               <label class="form-label" for="backup-excludes-input">排除规则（逗号分隔，可选）</label>
               <input type="text" id="backup-excludes-input" class="input mono" value="${escapeHtml(state.backupExcludes)}" placeholder=".git, node_modules, *.tmp" aria-label="排除规则" />
             </div>
             <div class="flex-row">
-              <button type="submit" class="btn btn-primary" id="btn-start-backup" ${!repo || !repo.unlocked ? "disabled" : ""} aria-label="开始备份">▶ 立即备份</button>
-              <button type="button" class="btn btn-secondary" id="btn-dry-run-backup" ${!repo || !repo.unlocked ? "disabled" : ""} aria-label="模拟演练备份">🔍 模拟演练 (Dry-Run)</button>
-              <button type="button" class="btn" id="btn-save-profile" ${!repo ? "disabled" : ""} aria-label="保存为备份方案">💾 保存为常用方案</button>
+              <button type="submit" class="btn btn-primary" id="btn-start-backup" ${!repo || !repo.unlocked ? "disabled" : ""} aria-label="开始备份">开始备份</button>
+              <button type="button" class="btn btn-secondary" id="btn-dry-run-backup" ${!repo || !repo.unlocked ? "disabled" : ""} aria-label="模拟演练备份">模拟演练</button>
+              <button type="button" class="btn" id="btn-save-profile" ${!repo ? "disabled" : ""} aria-label="保存备份方案">保存方案</button>
             </div>
           </form>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">📋 已保存的备份方案（不含密码）</h3>
-            <span class="badge">${profiles.length} 个方案</span>
+            <h3 class="card-title">已保存方案</h3>
+            <span class="badge">${profiles.length}</span>
           </div>
           ${profiles.length === 0
-            ? `<p class="muted">暂无保存的方案。填写左侧源目录与排除规则后，点击「保存为常用方案」可持久化保存，重启应用后一键复用。</p>`
+            ? `<p class="muted">暂无方案。填好左侧目录和排除规则后可保存为常用方案（不保存密码）。</p>`
             : profiles.map((p) => `
               <div class="file-row">
                 <div>
                   <div><strong>${escapeHtml(p.name)}</strong> ${(p.tags || []).map((t) => `<span class="badge badge-primary">#${escapeHtml(t)}</span>`).join(" ")}</div>
-                  <div class="muted mono">${escapeHtml(p.sourcePath)} → ${escapeHtml(p.repoPath)}</div>
+                  <div class="muted mono">${escapeHtml(p.sourcePath)} -> ${escapeHtml(p.repoPath)}</div>
                 </div>
                 <div class="flex-row">
                   <button type="button" class="btn btn-sm btn-primary" data-run-profile="${escapeHtml(p.id)}">运行</button>
@@ -627,8 +615,8 @@ function renderBackupTab(repo) {
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">🕒 最近任务记录</h3>
-          <span class="muted">持久化保存在应用数据目录（不含任何密码）</span>
+          <h3 class="card-title">最近记录</h3>
+          <span class="muted">存在本地状态文件，不含密码</span>
         </div>
         ${history.length === 0 ? `<p class="muted">暂无任务记录。</p>` : `
           <div class="table-wrap">
@@ -653,7 +641,7 @@ function renderBackupTab(repo) {
 
 function renderSnapshotsTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先在左侧选择并输入密码解锁一个 Restic 仓库，然后查看快照与浏览其中的文件。</p></div>`;
+        return `<div class="card"><p class="muted">请先在左侧解锁仓库。</p></div>`;
     }
     const q = state.snapshotFilter.trim().toLowerCase();
     const filteredNodes = q
@@ -665,10 +653,10 @@ function renderSnapshotsTab(repo) {
       <div class="split-browser">
         <div class="card" style="margin-bottom:0;">
           <div class="card-header">
-            <h3 class="card-title">📸 快照列表 (${state.snapshots.length})</h3>
+            <h3 class="card-title">快照列表 (${state.snapshots.length})</h3>
             <button type="button" class="btn btn-sm" id="btn-refresh-snaps" aria-label="刷新快照列表">刷新</button>
           </div>
-          ${state.snapshots.length === 0 ? `<p class="muted">此仓库还没有快照，请先去「仓库与备份」执行一次备份。</p>` : `
+          ${state.snapshots.length === 0 ? `<p class="muted">还没有快照，先到「备份」页执行一次备份。</p>` : `
             <div style="max-height:520px;overflow-y:auto;">
               ${state.snapshots.map((s) => {
                   const sid = s.short_id || String(s.id || "").slice(0, 8);
@@ -694,22 +682,22 @@ function renderSnapshotsTab(repo) {
 
         <div class="card" style="margin-bottom:0;">
           <div class="card-header">
-            <h3 class="card-title">🗂️ 快照文件浏览器 ${state.selectedSnapshotId ? `· ${escapeHtml(state.selectedSnapshotId.slice(0, 8))}` : ""}</h3>
-            <input type="search" id="snap-file-filter" class="input" style="max-width:240px;" value="${escapeHtml(state.snapshotFilter)}" placeholder="搜索快照内的文件名..." aria-label="过滤快照内文件" />
+            <h3 class="card-title">快照文件 ${state.selectedSnapshotId ? `· ${escapeHtml(state.selectedSnapshotId.slice(0, 8))}` : ""}</h3>
+            <input type="search" id="snap-file-filter" class="input" style="max-width:240px;" value="${escapeHtml(state.snapshotFilter)}" placeholder="按路径过滤..." aria-label="过滤快照内文件" />
           </div>
           ${!state.selectedSnapshotId
-            ? `<p class="muted">点击左侧任意快照的「浏览文件」，即可查看该快照中所有目录和文件，并支持将单个文件恢复到另一个目录。</p>`
+            ? `<p class="muted">在左侧选择快照后点「浏览文件」查看其中的目录和文件。</p>`
             : (filteredNodes.length === 0
-                ? `<p class="muted">暂无匹配文件（或正在加载）。</p>`
+                ? `<p class="muted">无匹配文件或正在加载。</p>`
                 : `
                   <div style="max-height:520px;overflow-y:auto;">
                     ${filteredNodes.map((n) => `
                       <div class="file-row">
                         <div style="min-width:0;flex:1;">
-                          <div class="file-path">${n.type === "dir" ? "📁" : "📄"} ${escapeHtml(n.path)}</div>
+                          <div class="file-path">${escapeHtml(n.path)}${n.type === "dir" ? "/" : ""}</div>
                           <div class="muted">${n.type === "dir" ? "目录" : formatBytes(n.size)} · ${escapeHtml(n.mode)} · ${escapeHtml(formatTime(n.mtime))}</div>
                         </div>
-                        <button type="button" class="btn btn-sm btn-primary" data-restore-file="${escapeHtml(n.path)}" aria-label="恢复文件 ${escapeHtml(n.name)}">恢复到此目录外</button>
+                        <button type="button" class="btn btn-sm btn-primary" data-restore-file="${escapeHtml(n.path)}" aria-label="恢复文件 ${escapeHtml(n.name)}">恢复</button>
                       </div>
                     `).join("")}
                   </div>
@@ -721,7 +709,7 @@ function renderSnapshotsTab(repo) {
 
 function renderDiffTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先解锁仓库以使用快照差异对比器。</p></div>`;
+        return `<div class="card"><p class="muted">请先解锁仓库。</p></div>`;
     }
     const opts = state.snapshots.map((s) => {
         const sid = s.short_id || String(s.id).slice(0, 8);
@@ -731,10 +719,10 @@ function renderDiffTab(repo) {
     return `
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">🔀 快照差异对比器（新功能 · restic diff）</h3>
+          <h3 class="card-title">快照差异对比</h3>
         </div>
         ${state.snapshots.length < 2
-          ? `<p class="muted">需要至少 2 个快照才能进行差异对比（当前 ${state.snapshots.length} 个）。请修改源目录后再次备份生成第二个快照。</p>`
+          ? `<p class="muted">至少需要 2 个快照才能对比（当前 ${state.snapshots.length} 个）。</p>`
           : `
             <div class="grid-2" style="margin-bottom:12px;">
               <div>
@@ -746,16 +734,16 @@ function renderDiffTab(repo) {
                 <select id="diff-snap-b" class="select">${opts}</select>
               </div>
             </div>
-            <button type="button" class="btn btn-primary" id="btn-run-diff" aria-label="对比两个快照差异">开始对比差异</button>
+            <button type="button" class="btn btn-primary" id="btn-run-diff" aria-label="对比两个快照差异">开始对比</button>
           `}
       </div>
       ${state.diffResult ? `
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">差异结果（共 ${state.diffResult.changes.length} 项变更）</h3>
-            ${state.diffResult.statistics ? `<span class="badge badge-primary">新增 ${state.diffResult.statistics.added?.files || 0} 文件 · 移除 ${state.diffResult.statistics.removed?.files || 0} 文件</span>` : ""}
+            <h3 class="card-title">差异结果（${state.diffResult.changes.length} 项变更）</h3>
+            ${state.diffResult.statistics ? `<span class="badge badge-primary">新增 ${state.diffResult.statistics.added?.files || 0} · 移除 ${state.diffResult.statistics.removed?.files || 0}</span>` : ""}
           </div>
-          ${state.diffResult.changes.length === 0 ? `<p class="muted">两个快照内容完全一致，无文件变化。</p>` : `
+          ${state.diffResult.changes.length === 0 ? `<p class="muted">两个快照内容一致，无文件变化。</p>` : `
             <div style="max-height:420px;overflow-y:auto;">
               ${state.diffResult.changes.map((c) => {
                   const cls = c.modifier === "+" ? "diff-add" : (c.modifier === "-" ? "diff-del" : "diff-mod");
@@ -770,12 +758,12 @@ function renderDiffTab(repo) {
 
 function renderPruneTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先解锁仓库以配置保留策略与瘦身。</p></div>`;
+        return `<div class="card"><p class="muted">请先解锁仓库。</p></div>`;
     }
     return `
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">🧹 智能保留策略与仓库瘦身（新功能 · restic forget --prune）</h3>
+          <h3 class="card-title">保留策略与清理</h3>
         </div>
         <div class="grid-2">
           <div class="form-row">
@@ -796,14 +784,14 @@ function renderPruneTab(repo) {
           </div>
         </div>
         <div class="flex-row" style="margin-top:8px;">
-          <button type="button" class="btn btn-secondary" id="btn-prune-dry" aria-label="预览保留与清理策略">🔍 演练预览 (Dry-Run)</button>
-          <button type="button" class="btn btn-danger" id="btn-prune-exec" aria-label="执行清理并压缩释放空间">🗑️ 执行清理并 Prune 瘦身</button>
+          <button type="button" class="btn btn-secondary" id="btn-prune-dry" aria-label="预览保留与清理策略">演练预览</button>
+          <button type="button" class="btn btn-danger" id="btn-prune-exec" aria-label="执行清理并压缩释放空间">执行清理并 Prune</button>
         </div>
       </div>
       ${state.pruneResult ? `
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">${state.pruneResult.dryRun ? "演练预览结果（未修改仓库）" : "已执行清理与瘦身"}</h3>
+            <h3 class="card-title">${state.pruneResult.dryRun ? "演练结果（未改动仓库）" : "已执行清理"}</h3>
           </div>
           <div class="log-box">${escapeHtml(JSON.stringify(state.pruneResult.groups, null, 2))}</div>
         </div>
@@ -813,28 +801,28 @@ function renderPruneTab(repo) {
 
 function renderStatsTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先解锁仓库以查看去重统计与执行完整性体检。</p></div>`;
+        return `<div class="card"><p class="muted">请先解锁仓库。</p></div>`;
     }
     const st = state.statsResult;
     return `
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">📊 仓库去重统计与完整性体检（新功能 · restic stats + check）</h3>
+          <h3 class="card-title">仓库统计与完整性检查</h3>
           <div class="flex-row">
-            <button type="button" class="btn btn-primary" id="btn-load-stats" aria-label="计算去重统计">计算去重统计</button>
-            <button type="button" class="btn btn-secondary" id="btn-run-check" aria-label="运行仓库完整性体检">🛡️ 运行完整性体检 (check)</button>
+            <button type="button" class="btn btn-primary" id="btn-load-stats" aria-label="计算去重统计">计算统计</button>
+            <button type="button" class="btn btn-secondary" id="btn-run-check" aria-label="运行仓库完整性检查">完整性检查</button>
           </div>
         </div>
-        ${!st ? `<p class="muted">点击右上角按钮统计仓库的逻辑恢复体积、去重后实际物理占用、去重压缩比，并执行完整性校验。</p>` : `
+        ${!st ? `<p class="muted">点击按钮统计逻辑大小、实际去重占用，或执行 restic check。</p>` : `
           <div class="stats-row">
-            <div class="stat-box"><div class="stat-val">${formatBytes(st.logicalBytes)}</div><div class="stat-lbl">逻辑恢复总大小</div></div>
-            <div class="stat-box"><div class="stat-val">${formatBytes(st.rawBytes)}</div><div class="stat-lbl">去重后实际磁盘占用</div></div>
-            <div class="stat-box"><div class="stat-val">${formatBytes(st.savedBytes)}</div><div class="stat-lbl">去重节省空间</div></div>
-            <div class="stat-box"><div class="stat-val">${st.dedupRatio}x</div><div class="stat-lbl">去重压缩倍率</div></div>
+            <div class="stat-box"><div class="stat-val">${formatBytes(st.logicalBytes)}</div><div class="stat-lbl">逻辑大小</div></div>
+            <div class="stat-box"><div class="stat-val">${formatBytes(st.rawBytes)}</div><div class="stat-lbl">实际占用</div></div>
+            <div class="stat-box"><div class="stat-val">${formatBytes(st.savedBytes)}</div><div class="stat-lbl">节省空间</div></div>
+            <div class="stat-box"><div class="stat-val">${st.dedupRatio}x</div><div class="stat-lbl">去重倍率</div></div>
           </div>
           ${st.checkResult ? `
             <div class="alert ${st.checkResult.ok ? "" : "alert-danger"}">
-              <strong>${st.checkResult.ok ? "✅ 仓库完整性校验通过（0 错误）" : "❌ 仓库校验发现异常"}</strong>
+              <strong>${st.checkResult.ok ? "完整性校验通过（0 错误）" : "仓库校验发现异常"}</strong>
               ${st.checkResult.output ? `<div class="log-box" style="margin-top:8px;">${escapeHtml(st.checkResult.output)}</div>` : ""}
             </div>
           ` : ""}
@@ -846,7 +834,7 @@ function renderStatsTab(repo) {
 function render() {
     const st = state.status;
     if (!st) {
-        appEl.innerHTML = `<div style="padding:32px;text-align:center;" class="muted">正在连接 Restic 后端...</div>`;
+        appEl.innerHTML = `<div style="padding:32px;text-align:center;" class="muted">正在连接后端...</div>`;
         return;
     }
     const repo = getActiveRepo();
@@ -859,8 +847,8 @@ function render() {
           <span class="badge">${escapeHtml(st.platform)}</span>
         </div>
         <div class="topbar-right">
-          ${repo ? `<span class="badge ${repo.unlocked ? "badge-ok" : "badge-warn"}">${repo.unlocked ? "🔓 已解锁" : "🔒 已锁定"} · ${escapeHtml(repo.name)}</span>` : ""}
-          <button type="button" class="btn btn-sm" id="btn-toggle-theme" aria-label="切换深浅色主题">${state.theme === "dark" ? "☀️ 浅色" : "🌙 深色"}</button>
+          ${repo ? `<span class="badge ${repo.unlocked ? "badge-ok" : "badge-warn"}">${repo.unlocked ? "已解锁" : "已锁定"} · ${escapeHtml(repo.name)}</span>` : ""}
+          <button type="button" class="btn btn-sm" id="btn-toggle-theme" aria-label="切换深浅色主题">${state.theme === "dark" ? "浅色" : "深色"}</button>
         </div>
       </header>
       <div class="layout">
@@ -868,12 +856,12 @@ function render() {
           <div class="sidebar-section">
             <div class="sidebar-title"><span>备份仓库</span><span>${st.repos.length}</span></div>
             <div class="flex-row">
-              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" id="btn-init-repo" aria-label="初始化新备份仓库">＋ 初始化仓库</button>
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" id="btn-init-repo" aria-label="初始化新备份仓库">+ 初始化仓库</button>
               <button type="button" class="btn btn-sm" id="btn-open-repo" aria-label="打开已有仓库">打开已有</button>
             </div>
           </div>
           <div class="repo-list">
-            ${st.repos.length === 0 ? `<div class="muted" style="padding:10px;">尚未配置本地仓库。点击上方「＋ 初始化仓库」创建第一个加密备份仓库。</div>` : st.repos.map((r) => `
+            ${st.repos.length === 0 ? `<div class="muted" style="padding:10px;">暂无仓库，点上方按钮新建或打开已有目录。</div>` : st.repos.map((r) => `
               <div class="repo-card ${r.path === state.activeRepoPath ? "active" : ""}" data-select-repo="${escapeHtml(r.path)}">
                 <div class="repo-card-top">
                   <span>${escapeHtml(r.name)}</span>
@@ -882,8 +870,8 @@ function render() {
                 <div class="repo-path">${escapeHtml(r.path)}</div>
                 <div class="repo-actions">
                   ${r.unlocked
-                    ? `<button type="button" class="btn btn-sm" data-lock-repo="${escapeHtml(r.path)}">🔒 锁定</button>`
-                    : `<button type="button" class="btn btn-sm btn-primary" data-unlock-repo="${escapeHtml(r.path)}">🔓 解锁</button>`}
+                    ? `<button type="button" class="btn btn-sm" data-lock-repo="${escapeHtml(r.path)}">锁定</button>`
+                    : `<button type="button" class="btn btn-sm btn-primary" data-unlock-repo="${escapeHtml(r.path)}">解锁</button>`}
                   <button type="button" class="btn btn-sm" data-remove-repo="${escapeHtml(r.path)}">移出列表</button>
                 </div>
               </div>
@@ -893,11 +881,11 @@ function render() {
 
         <main class="main-area">
           <nav class="tabs" role="tablist" aria-label="功能导航">
-            <button type="button" role="tab" class="tab-btn ${state.activeTab === "backup" ? "active" : ""}" data-tab="backup" aria-selected="${state.activeTab === "backup"}">📦 仓库与备份</button>
-            <button type="button" role="tab" class="tab-btn ${state.activeTab === "snapshots" ? "active" : ""}" data-tab="snapshots" aria-selected="${state.activeTab === "snapshots"}">📸 快照浏览与恢复 (${state.snapshots.length})</button>
-            <button type="button" role="tab" class="tab-btn ${state.activeTab === "diff" ? "active" : ""}" data-tab="diff" aria-selected="${state.activeTab === "diff"}">🔀 快照差异对比</button>
-            <button type="button" role="tab" class="tab-btn ${state.activeTab === "prune" ? "active" : ""}" data-tab="prune" aria-selected="${state.activeTab === "prune"}">🧹 保留策略与瘦身</button>
-            <button type="button" role="tab" class="tab-btn ${state.activeTab === "stats" ? "active" : ""}" data-tab="stats" aria-selected="${state.activeTab === "stats"}">📊 体检与去重统计</button>
+            <button type="button" role="tab" class="tab-btn ${state.activeTab === "backup" ? "active" : ""}" data-tab="backup" aria-selected="${state.activeTab === "backup"}">备份</button>
+            <button type="button" role="tab" class="tab-btn ${state.activeTab === "snapshots" ? "active" : ""}" data-tab="snapshots" aria-selected="${state.activeTab === "snapshots"}">快照与恢复 (${state.snapshots.length})</button>
+            <button type="button" role="tab" class="tab-btn ${state.activeTab === "diff" ? "active" : ""}" data-tab="diff" aria-selected="${state.activeTab === "diff"}">快照对比</button>
+            <button type="button" role="tab" class="tab-btn ${state.activeTab === "prune" ? "active" : ""}" data-tab="prune" aria-selected="${state.activeTab === "prune"}">清理策略</button>
+            <button type="button" role="tab" class="tab-btn ${state.activeTab === "stats" ? "active" : ""}" data-tab="stats" aria-selected="${state.activeTab === "stats"}">仓库统计</button>
           </nav>
           <div class="content">
             ${state.activeTab === "backup" ? renderBackupTab(repo) : ""}
@@ -1144,11 +1132,11 @@ function bindEvents() {
     async function loadStats(runCheck) {
         const repo = getActiveRepo();
         if (!repo) return;
-        showToast(runCheck ? "正在执行仓库完整性体检..." : "正在统计去重体积...");
+        showToast(runCheck ? "正在执行完整性检查..." : "正在统计仓库占用...");
         try {
             const res = await api("POST", "/api/stats", { repoPath: repo.path, runCheck });
             state.statsResult = res;
-            showToast(runCheck ? (res.checkResult?.ok ? "完整性体检通过（0 错误）" : "体检发现异常") : "统计完成");
+            showToast(runCheck ? (res.checkResult?.ok ? "完整性校验通过（0 错误）" : "校验发现异常") : "统计完成");
             render();
         } catch (err) {
             showToast(`统计失败：${err.message}`);
@@ -1158,9 +1146,6 @@ function bindEvents() {
     document.getElementById("btn-run-check")?.addEventListener("click", () => loadStats(true));
 }
 
-// ============================================================
-// Supervisor AI Actions (acde:actions)
-// ============================================================
 async function registerAcdeActions() {
     let actionsApi = null;
     try {
