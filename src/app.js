@@ -218,11 +218,21 @@ async function openDirPickerModal({ title = "选择本地目录", initialPath = 
             slot.querySelector("#dp-tmp").addEventListener("click", () => loadDir("/tmp"));
             slot.querySelector("#dp-up")?.addEventListener("click", () => loadDir(res.parent));
             slot.querySelector("#dp-go").addEventListener("click", () => loadDir(slot.querySelector("#dp-path-input").value.trim()));
+            slot.querySelector("#dp-path-input").addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    loadDir(slot.querySelector("#dp-path-input").value.trim());
+                }
+            });
             slot.querySelector("#dp-mkdir").addEventListener("click", async () => {
-                const sub = `folder-${Date.now().toString().slice(-4)}`;
-                const full = `${currentPath.replace(/\/$/, "")}/${sub}`;
-                await api("POST", "/api/fs/mkdir", { path: full });
-                loadDir(full);
+                try {
+                    const sub = `folder-${Date.now().toString().slice(-4)}`;
+                    const full = `${currentPath.replace(/\/$/, "")}/${sub}`;
+                    await api("POST", "/api/fs/mkdir", { path: full });
+                    loadDir(full);
+                } catch (err) {
+                    showToast(`新建目录失败：${err.message}`);
+                }
             });
             slot.querySelector("#dp-cancel").addEventListener("click", closeModal);
             slot.querySelector("#dp-choose-current").addEventListener("click", () => {
@@ -246,31 +256,33 @@ async function openDirPickerModal({ title = "选择本地目录", initialPath = 
     loadDir(currentPath);
 }
 
-function openInitRepoModal() {
-    const defaultPath = state.status?.defaultPaths?.repo || "/tmp/restic-repo";
+function openInitRepoModal(draft = {}) {
+    const defaultPath = draft.path || state.status?.defaultPaths?.newRepo || state.status?.defaultPaths?.repo || "/tmp/restic-repo";
+    const defaultName = draft.name !== undefined ? draft.name : (defaultPath.split("/").filter(Boolean).pop() || "本地备份仓库");
     openModal("初始化新仓库", (slot) => {
         slot.innerHTML = `
           <div class="alert">密码仅保存在当前进程内存中，不会写入磁盘，重启应用后需要重新输入。</div>
-          <form id="init-repo-form">
+          <form id="init-repo-form" novalidate>
             <div class="form-row">
               <label class="form-label" for="init-repo-name">仓库显示名称</label>
-              <input type="text" id="init-repo-name" class="input" value="本地主备份仓库" placeholder="例如：本地主备份仓库" aria-label="仓库显示名称" />
+              <input type="text" id="init-repo-name" class="input" value="${escapeHtml(defaultName)}" placeholder="例如：本地备份仓库" aria-label="仓库显示名称" />
             </div>
             <div class="form-row">
               <label class="form-label" for="init-repo-path">本地仓库目录路径</label>
               <div class="input-group">
-                <input type="text" id="init-repo-path" class="input mono" value="${escapeHtml(defaultPath)}" required aria-label="本地仓库目录路径" />
+                <input type="text" id="init-repo-path" class="input mono" value="${escapeHtml(defaultPath)}" aria-label="本地仓库目录路径" />
                 <button type="button" class="btn" id="init-repo-browse">浏览目录</button>
               </div>
             </div>
             <div class="form-row">
               <label class="form-label" for="init-repo-pw">设置仓库密码</label>
-              <input type="password" id="init-repo-pw" class="input" required placeholder="输入用于 AES-256 加密的仓库密码" aria-label="设置仓库密码" />
+              <input type="password" id="init-repo-pw" class="input" value="${escapeHtml(draft.pw || "")}" placeholder="输入用于 AES-256 加密的仓库密码" aria-label="设置仓库密码" />
             </div>
             <div class="form-row">
               <label class="form-label" for="init-repo-pw2">确认仓库密码</label>
-              <input type="password" id="init-repo-pw2" class="input" required placeholder="再次输入仓库密码" aria-label="确认仓库密码" />
+              <input type="password" id="init-repo-pw2" class="input" value="${escapeHtml(draft.pw2 || "")}" placeholder="再次输入仓库密码" aria-label="确认仓库密码" />
             </div>
+            <div id="init-repo-status" class="alert" style="display:none"></div>
             <div id="init-repo-err" class="alert alert-danger" style="display:none"></div>
             <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
               <button type="button" class="btn" id="init-repo-cancel">取消</button>
@@ -280,45 +292,68 @@ function openInitRepoModal() {
         `;
         slot.querySelector("#init-repo-cancel").addEventListener("click", closeModal);
         slot.querySelector("#init-repo-browse").addEventListener("click", () => {
-            const cur = slot.querySelector("#init-repo-path").value.trim();
+            const curDraft = {
+                name: slot.querySelector("#init-repo-name").value,
+                path: slot.querySelector("#init-repo-path").value.trim(),
+                pw: slot.querySelector("#init-repo-pw").value,
+                pw2: slot.querySelector("#init-repo-pw2").value
+            };
             openDirPickerModal({
                 title: "选择新仓库存放目录",
-                initialPath: cur,
+                initialPath: curDraft.path,
                 onSelect: (chosen) => {
-                    openInitRepoModal();
-                    const inp = document.getElementById("init-repo-path");
-                    if (inp) inp.value = chosen;
+                    openInitRepoModal({ ...curDraft, path: chosen });
                 }
             });
         });
-        slot.querySelector("#init-repo-form").addEventListener("submit", async (e) => {
-            e.preventDefault();
+        let submitting = false;
+        async function submitInit() {
+            if (submitting) return;
             const name = slot.querySelector("#init-repo-name").value.trim();
             const repoPath = slot.querySelector("#init-repo-path").value.trim();
             const pw = slot.querySelector("#init-repo-pw").value;
             const pw2 = slot.querySelector("#init-repo-pw2").value;
             const errEl = slot.querySelector("#init-repo-err");
-            if (pw !== pw2) {
-                errEl.textContent = "两次输入的仓库密码不一致";
+            const stEl = slot.querySelector("#init-repo-status");
+            const showErr = (msg, focusId) => {
+                stEl.style.display = "none";
+                errEl.textContent = msg;
                 errEl.style.display = "block";
-                return;
-            }
+                showToast(msg);
+                if (focusId) slot.querySelector(`#${focusId}`)?.focus();
+            };
+            if (!repoPath) return showErr("请填写本地仓库目录路径", "init-repo-path");
+            if (!pw) return showErr("请输入仓库密码", "init-repo-pw");
+            if (!pw2) return showErr("请再次输入确认密码", "init-repo-pw2");
+            if (pw !== pw2) return showErr("两次输入的仓库密码不一致", "init-repo-pw2");
+
+            submitting = true;
             const btn = slot.querySelector("#init-repo-submit");
             btn.disabled = true;
             btn.textContent = "初始化中...";
             errEl.style.display = "none";
+            stEl.textContent = "正在初始化加密仓库（生成密钥约需 2-4 秒），请稍候...";
+            stEl.style.display = "block";
+            showToast("正在初始化仓库...");
             try {
                 const res = await api("POST", "/api/repos/init", { repoPath, password: pw, name });
                 state.activeRepoPath = res.repoPath;
                 closeModal();
-                showToast(`已成功初始化并解锁仓库：${res.repoPath}`);
+                showToast(`已初始化并解锁仓库：${res.repoPath}`);
                 await refreshStatus({ selectFirstIfEmpty: false });
             } catch (err) {
+                submitting = false;
+                stEl.style.display = "none";
                 errEl.textContent = err.message;
                 errEl.style.display = "block";
+                showToast(`初始化失败：${err.message}`);
                 btn.disabled = false;
                 btn.textContent = "初始化仓库";
             }
+        }
+        slot.querySelector("#init-repo-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            submitInit();
         });
     });
 }
@@ -326,17 +361,17 @@ function openInitRepoModal() {
 function openUnlockRepoModal(prefillPath = "") {
     openModal(prefillPath ? "解锁仓库" : "打开已有仓库", (slot) => {
         slot.innerHTML = `
-          <form id="unlock-repo-form">
+          <form id="unlock-repo-form" novalidate>
             <div class="form-row">
               <label class="form-label" for="unlock-repo-path">本地仓库目录路径</label>
               <div class="input-group">
-                <input type="text" id="unlock-repo-path" class="input mono" value="${escapeHtml(prefillPath || state.status?.defaultPaths?.repo || "")}" required aria-label="已有仓库目录路径" />
+                <input type="text" id="unlock-repo-path" class="input mono" value="${escapeHtml(prefillPath || state.status?.defaultPaths?.repo || "")}" aria-label="已有仓库目录路径" />
                 <button type="button" class="btn" id="unlock-repo-browse">浏览</button>
               </div>
             </div>
             <div class="form-row">
               <label class="form-label" for="unlock-repo-pw">仓库密码（仅内存验证，不落盘）</label>
-              <input type="password" id="unlock-repo-pw" class="input" required placeholder="输入仓库密码" aria-label="输入仓库密码" />
+              <input type="password" id="unlock-repo-pw" class="input" placeholder="输入仓库密码" aria-label="输入仓库密码" />
             </div>
             <div id="unlock-repo-err" class="alert alert-danger" style="display:none"></div>
             <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
@@ -353,11 +388,26 @@ function openUnlockRepoModal(prefillPath = "") {
                 onSelect: (chosen) => openUnlockRepoModal(chosen)
             });
         });
+        let submitting = false;
         slot.querySelector("#unlock-repo-form").addEventListener("submit", async (e) => {
             e.preventDefault();
+            if (submitting) return;
             const repoPath = slot.querySelector("#unlock-repo-path").value.trim();
             const password = slot.querySelector("#unlock-repo-pw").value;
             const errEl = slot.querySelector("#unlock-repo-err");
+            if (!repoPath) {
+                errEl.textContent = "请填写本地仓库目录路径";
+                errEl.style.display = "block";
+                slot.querySelector("#unlock-repo-path")?.focus();
+                return;
+            }
+            if (!password) {
+                errEl.textContent = "请输入仓库密码";
+                errEl.style.display = "block";
+                slot.querySelector("#unlock-repo-pw")?.focus();
+                return;
+            }
+            submitting = true;
             const btn = slot.querySelector("#unlock-repo-submit");
             btn.disabled = true;
             btn.textContent = "验证中...";
@@ -369,8 +419,10 @@ function openUnlockRepoModal(prefillPath = "") {
                 showToast(`仓库已解锁，共发现 ${res.snapshotCount} 个快照`);
                 await refreshStatus({ selectFirstIfEmpty: false });
             } catch (err) {
+                submitting = false;
                 errEl.textContent = err.message;
                 errEl.style.display = "block";
+                showToast(`解锁失败：${err.message}`);
                 btn.disabled = false;
                 btn.textContent = "解锁并打开";
             }
@@ -387,7 +439,7 @@ function openRestoreModal(snapshotId, includePath = "") {
     const defaultTarget = state.restoreTarget || state.status?.defaultPaths?.restoreTarget || "/tmp/restic-restored";
     openModal(includePath ? `恢复指定文件/目录` : `恢复整个快照`, (slot) => {
         slot.innerHTML = `
-          <form id="restore-form">
+          <form id="restore-form" novalidate>
             <div class="form-row">
               <label class="form-label">快照 ID</label>
               <input type="text" class="input mono" value="${escapeHtml(snapshotId)}" readonly />
@@ -399,7 +451,7 @@ function openRestoreModal(snapshotId, includePath = "") {
             <div class="form-row">
               <label class="form-label" for="restore-target">恢复目标目录</label>
               <div class="input-group">
-                <input type="text" id="restore-target" class="input mono" value="${escapeHtml(defaultTarget)}" required aria-label="恢复目标目录" />
+                <input type="text" id="restore-target" class="input mono" value="${escapeHtml(defaultTarget)}" aria-label="恢复目标目录" />
                 <button type="button" class="btn" id="restore-browse">浏览</button>
               </div>
             </div>
@@ -421,15 +473,25 @@ function openRestoreModal(snapshotId, includePath = "") {
                 }
             });
         });
+        let submitting = false;
         slot.querySelector("#restore-form").addEventListener("submit", async (e) => {
             e.preventDefault();
+            if (submitting) return;
             const targetPath = slot.querySelector("#restore-target").value.trim();
             const inc = slot.querySelector("#restore-include").value.trim();
-            state.restoreTarget = targetPath;
             const errEl = slot.querySelector("#restore-err");
+            if (!targetPath) {
+                errEl.textContent = "请输入恢复目标目录";
+                errEl.style.display = "block";
+                slot.querySelector("#restore-target")?.focus();
+                return;
+            }
+            submitting = true;
+            state.restoreTarget = targetPath;
             const btn = slot.querySelector("#restore-submit");
             btn.disabled = true;
             btn.textContent = "启动恢复中...";
+            errEl.style.display = "none";
             try {
                 const res = await api("POST", "/api/restore", {
                     repoPath: repo.path,
@@ -441,8 +503,10 @@ function openRestoreModal(snapshotId, includePath = "") {
                 subscribeToJob(res.job);
                 showToast("恢复任务已开始，请查看实时进度");
             } catch (err) {
+                submitting = false;
                 errEl.textContent = err.message;
                 errEl.style.display = "block";
+                showToast(`恢复失败：${err.message}`);
                 btn.disabled = false;
                 btn.textContent = "立即恢复";
             }
@@ -567,11 +631,11 @@ function renderBackupTab(repo) {
               <button type="button" class="btn btn-sm btn-primary" id="btn-inline-unlock" style="margin-left:8px;">输入密码解锁</button>
             </div>
           ` : "")}
-          <form id="backup-form">
+          <form id="backup-form" novalidate>
             <div class="form-row">
               <label class="form-label" for="backup-source-input">源目录或文件路径</label>
               <div class="input-group">
-                <input type="text" id="backup-source-input" class="input mono" value="${escapeHtml(state.backupSource)}" placeholder="/path/to/folder" required aria-label="要备份的源目录路径" />
+                <input type="text" id="backup-source-input" class="input mono" value="${escapeHtml(state.backupSource)}" placeholder="/path/to/folder" aria-label="要备份的源目录路径" />
                 <button type="button" class="btn" id="btn-browse-source">浏览</button>
               </div>
             </div>
@@ -584,9 +648,9 @@ function renderBackupTab(repo) {
               <input type="text" id="backup-excludes-input" class="input mono" value="${escapeHtml(state.backupExcludes)}" placeholder=".git, node_modules, *.tmp" aria-label="排除规则" />
             </div>
             <div class="flex-row">
-              <button type="submit" class="btn btn-primary" id="btn-start-backup" ${!repo || !repo.unlocked ? "disabled" : ""} aria-label="开始备份">开始备份</button>
-              <button type="button" class="btn btn-secondary" id="btn-dry-run-backup" ${!repo || !repo.unlocked ? "disabled" : ""} aria-label="模拟演练备份">模拟演练</button>
-              <button type="button" class="btn" id="btn-save-profile" ${!repo ? "disabled" : ""} aria-label="保存备份方案">保存方案</button>
+              <button type="submit" class="btn btn-primary" id="btn-start-backup" aria-label="开始备份">开始备份</button>
+              <button type="button" class="btn btn-secondary" id="btn-dry-run-backup" aria-label="模拟演练备份">模拟演练</button>
+              <button type="button" class="btn" id="btn-save-profile" aria-label="保存备份方案">保存方案</button>
             </div>
           </form>
         </div>
@@ -639,9 +703,16 @@ function renderBackupTab(repo) {
     `;
 }
 
+function renderLockedNotice(repo) {
+    if (!repo) {
+        return `<div class="card"><div class="flex-row"><span class="muted">请先初始化或打开一个仓库。</span><button type="button" class="btn btn-sm btn-primary" id="btn-tab-init">初始化仓库</button></div></div>`;
+    }
+    return `<div class="card"><div class="flex-row"><span class="muted">当前仓库 <code>${escapeHtml(repo.path)}</code> 未解锁。</span><button type="button" class="btn btn-sm btn-primary" id="btn-inline-unlock">输入密码解锁</button></div></div>`;
+}
+
 function renderSnapshotsTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先在左侧解锁仓库。</p></div>`;
+        return renderLockedNotice(repo);
     }
     const q = state.snapshotFilter.trim().toLowerCase();
     const filteredNodes = q
@@ -709,7 +780,7 @@ function renderSnapshotsTab(repo) {
 
 function renderDiffTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先解锁仓库。</p></div>`;
+        return renderLockedNotice(repo);
     }
     const opts = state.snapshots.map((s) => {
         const sid = s.short_id || String(s.id).slice(0, 8);
@@ -758,7 +829,7 @@ function renderDiffTab(repo) {
 
 function renderPruneTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先解锁仓库。</p></div>`;
+        return renderLockedNotice(repo);
     }
     return `
       <div class="card">
@@ -801,7 +872,7 @@ function renderPruneTab(repo) {
 
 function renderStatsTab(repo) {
     if (!repo || !repo.unlocked) {
-        return `<div class="card"><p class="muted">请先解锁仓库。</p></div>`;
+        return renderLockedNotice(repo);
     }
     const st = state.statsResult;
     return `
@@ -909,7 +980,8 @@ function bindEvents() {
         render();
     });
 
-    document.getElementById("btn-init-repo")?.addEventListener("click", openInitRepoModal);
+    document.getElementById("btn-init-repo")?.addEventListener("click", () => openInitRepoModal());
+    document.getElementById("btn-tab-init")?.addEventListener("click", () => openInitRepoModal());
     document.getElementById("btn-open-repo")?.addEventListener("click", () => openUnlockRepoModal(""));
     document.getElementById("btn-dismiss-job")?.addEventListener("click", () => {
         state.activeJob = null;
@@ -933,20 +1005,28 @@ function bindEvents() {
     }
     for (const btn of document.querySelectorAll("[data-lock-repo]")) {
         btn.addEventListener("click", async () => {
-            const p = btn.getAttribute("data-lock-repo");
-            await api("POST", "/api/repos/lock", { repoPath: p });
-            state.snapshots = [];
-            state.snapshotNodes = [];
-            showToast("仓库已锁定（内存密码已清除）");
-            await refreshStatus({ selectFirstIfEmpty: false });
+            try {
+                const p = btn.getAttribute("data-lock-repo");
+                await api("POST", "/api/repos/lock", { repoPath: p });
+                state.snapshots = [];
+                state.snapshotNodes = [];
+                showToast("仓库已锁定（内存密码已清除）");
+                await refreshStatus({ selectFirstIfEmpty: false });
+            } catch (err) {
+                showToast(`锁定失败：${err.message}`);
+            }
         });
     }
     for (const btn of document.querySelectorAll("[data-remove-repo]")) {
         btn.addEventListener("click", async () => {
-            const p = btn.getAttribute("data-remove-repo");
-            await api("DELETE", "/api/repos", { repoPath: p });
-            showToast("已从列表移出（未删除磁盘数据）");
-            await refreshStatus();
+            try {
+                const p = btn.getAttribute("data-remove-repo");
+                await api("DELETE", "/api/repos", { repoPath: p });
+                showToast("已从列表移出（未删除磁盘数据）");
+                await refreshStatus();
+            } catch (err) {
+                showToast(`移出失败：${err.message}`);
+            }
         });
     }
 
@@ -963,10 +1043,14 @@ function bindEvents() {
     // Backup tab handlers
     document.getElementById("btn-inline-unlock")?.addEventListener("click", () => openUnlockRepoModal(state.activeRepoPath));
     document.getElementById("btn-create-sample")?.addEventListener("click", async () => {
-        const res = await api("POST", "/api/fs/create-sample", { path: state.status?.defaultPaths?.sampleSource });
-        state.backupSource = res.path;
-        showToast(`已生成示例源目录（4 个文件）：${res.path}`);
-        render();
+        try {
+            const res = await api("POST", "/api/fs/create-sample", { path: state.status?.defaultPaths?.sampleSource });
+            state.backupSource = res.path;
+            showToast(`已生成示例源目录（4 个文件）：${res.path}`);
+            render();
+        } catch (err) {
+            showToast(`生成示例目录失败：${err.message}`);
+        }
     });
     document.getElementById("btn-browse-source")?.addEventListener("click", () => {
         openDirPickerModal({
@@ -988,8 +1072,22 @@ function bindEvents() {
 
     async function triggerBackup(dryRun = false) {
         const repo = getActiveRepo();
-        if (!repo || !repo.unlocked) { showToast("请先解锁仓库"); return; }
+        if (!repo) {
+            showToast("请先初始化或打开一个仓库");
+            openInitRepoModal();
+            return;
+        }
+        if (!repo.unlocked) {
+            showToast("当前仓库未解锁，请先输入密码");
+            openUnlockRepoModal(repo.path);
+            return;
+        }
         const sourcePath = (srcInp?.value || state.backupSource || "").trim();
+        if (!sourcePath) {
+            showToast("请填写或选择要备份的源目录");
+            srcInp?.focus();
+            return;
+        }
         const tags = (tagsInp?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
         const excludes = (exInp?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
         try {
@@ -1008,15 +1106,23 @@ function bindEvents() {
     document.getElementById("btn-dry-run-backup")?.addEventListener("click", () => triggerBackup(true));
     document.getElementById("btn-save-profile")?.addEventListener("click", async () => {
         const repo = getActiveRepo();
-        if (!repo) return;
+        if (!repo) {
+            showToast("请先初始化或打开一个仓库");
+            openInitRepoModal();
+            return;
+        }
         const sourcePath = (srcInp?.value || state.backupSource || "").trim();
-        if (!sourcePath) { showToast("请先填写源目录路径"); return; }
-        const name = `${sourcePath.split("/").filter(Boolean).pop() || "备份"} 方案`;
-        const tags = (tagsInp?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-        const excludes = (exInp?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-        await api("POST", "/api/profiles", { name, repoPath: repo.path, sourcePath, tags, excludes });
-        showToast(`已保存备份方案：${name}`);
-        await refreshStatus({ selectFirstIfEmpty: false });
+        if (!sourcePath) { showToast("请先填写源目录路径"); srcInp?.focus(); return; }
+        try {
+            const name = `${sourcePath.split("/").filter(Boolean).pop() || "备份"} 方案`;
+            const tags = (tagsInp?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+            const excludes = (exInp?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+            await api("POST", "/api/profiles", { name, repoPath: repo.path, sourcePath, tags, excludes });
+            showToast(`已保存备份方案：${name}`);
+            await refreshStatus({ selectFirstIfEmpty: false });
+        } catch (err) {
+            showToast(`保存方案失败：${err.message}`);
+        }
     });
 
     for (const btn of document.querySelectorAll("[data-run-profile]")) {
@@ -1028,6 +1134,12 @@ function bindEvents() {
             state.backupSource = p.sourcePath;
             state.backupTags = (p.tags || []).join(", ");
             state.backupExcludes = (p.excludes || []).join(", ");
+            const targetRepo = (state.status?.repos || []).find((r) => r.path === p.repoPath);
+            if (targetRepo && !targetRepo.unlocked) {
+                showToast("该方案所属仓库未解锁，请先输入密码");
+                openUnlockRepoModal(p.repoPath);
+                return;
+            }
             try {
                 const res = await api("POST", "/api/backup", {
                     repoPath: p.repoPath,
@@ -1043,14 +1155,25 @@ function bindEvents() {
     }
     for (const btn of document.querySelectorAll("[data-del-profile]")) {
         btn.addEventListener("click", async () => {
-            await api("DELETE", `/api/profiles/${encodeURIComponent(btn.getAttribute("data-del-profile"))}`);
-            showToast("已删除备份方案");
-            await refreshStatus({ selectFirstIfEmpty: false });
+            try {
+                await api("DELETE", `/api/profiles/${encodeURIComponent(btn.getAttribute("data-del-profile"))}`);
+                showToast("已删除备份方案");
+                await refreshStatus({ selectFirstIfEmpty: false });
+            } catch (err) {
+                showToast(`删除方案失败：${err.message}`);
+            }
         });
     }
 
     // Snapshots tab handlers
-    document.getElementById("btn-refresh-snaps")?.addEventListener("click", () => loadSnapshots({ forceRender: true }));
+    document.getElementById("btn-refresh-snaps")?.addEventListener("click", async () => {
+        try {
+            await loadSnapshots({ forceRender: true });
+            showToast("快照列表已刷新");
+        } catch (err) {
+            showToast(`刷新失败：${err.message}`);
+        }
+    });
     for (const b of document.querySelectorAll("[data-browse-snap]")) {
         b.addEventListener("click", () => loadSnapshotFiles(b.getAttribute("data-browse-snap")));
     }
@@ -1087,9 +1210,12 @@ function bindEvents() {
         diffA.addEventListener("change", () => { state.diffSnapA = diffA.value; });
         diffB.addEventListener("change", () => { state.diffSnapB = diffB.value; });
     }
-    document.getElementById("btn-run-diff")?.addEventListener("click", async () => {
+    const runDiffBtn = document.getElementById("btn-run-diff");
+    runDiffBtn?.addEventListener("click", async () => {
         const repo = getActiveRepo();
         if (!repo) return;
+        runDiffBtn.disabled = true;
+        runDiffBtn.textContent = "对比中...";
         try {
             const res = await api("POST", "/api/diff", {
                 repoPath: repo.path,
@@ -1100,6 +1226,8 @@ function bindEvents() {
             render();
         } catch (err) {
             showToast(`差异对比失败：${err.message}`);
+            runDiffBtn.disabled = false;
+            runDiffBtn.textContent = "开始对比";
         }
     });
 
@@ -1107,6 +1235,9 @@ function bindEvents() {
     async function runForget(dryRun) {
         const repo = getActiveRepo();
         if (!repo) return;
+        const btn = document.getElementById(dryRun ? "btn-prune-dry" : "btn-prune-exec");
+        const origText = btn?.textContent || "";
+        if (btn) { btn.disabled = true; btn.textContent = "执行中..."; }
         try {
             const res = await api("POST", "/api/forget", {
                 repoPath: repo.path,
@@ -1123,6 +1254,7 @@ function bindEvents() {
             render();
         } catch (err) {
             showToast(`保留策略执行失败：${err.message}`);
+            if (btn) { btn.disabled = false; btn.textContent = origText; }
         }
     }
     document.getElementById("btn-prune-dry")?.addEventListener("click", () => runForget(true));
@@ -1132,6 +1264,9 @@ function bindEvents() {
     async function loadStats(runCheck) {
         const repo = getActiveRepo();
         if (!repo) return;
+        const btn = document.getElementById(runCheck ? "btn-run-check" : "btn-load-stats");
+        const origText = btn?.textContent || "";
+        if (btn) { btn.disabled = true; btn.textContent = runCheck ? "检查中..." : "统计中..."; }
         showToast(runCheck ? "正在执行完整性检查..." : "正在统计仓库占用...");
         try {
             const res = await api("POST", "/api/stats", { repoPath: repo.path, runCheck });
@@ -1140,6 +1275,7 @@ function bindEvents() {
             render();
         } catch (err) {
             showToast(`统计失败：${err.message}`);
+            if (btn) { btn.disabled = false; btn.textContent = origText; }
         }
     }
     document.getElementById("btn-load-stats")?.addEventListener("click", () => loadStats(false));

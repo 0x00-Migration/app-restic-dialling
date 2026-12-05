@@ -393,6 +393,16 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
     if (method === "GET" && pathname === "/api/status") {
         const version = await getResticVersion();
         const defaultRepoPath = path.join(DATA_DIR, "default-repo");
+        let nextRepoPath = defaultRepoPath;
+        if (fs.existsSync(path.join(nextRepoPath, "config"))) {
+            for (let idx = 2; idx <= 99; idx++) {
+                const candidate = path.join(DATA_DIR, `repo-${idx}`);
+                if (!fs.existsSync(path.join(candidate, "config"))) {
+                    nextRepoPath = candidate;
+                    break;
+                }
+            }
+        }
         const defaultSamplePath = path.join(DATA_DIR, "sample-documents");
         const defaultRestorePath = path.join(DATA_DIR, "restored-output");
         return sendJson(res, 200, {
@@ -405,6 +415,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
             theme: appState.theme,
             defaultPaths: {
                 repo: defaultRepoPath,
+                newRepo: nextRepoPath,
                 sampleSource: defaultSamplePath,
                 restoreTarget: defaultRestorePath
             },
@@ -525,6 +536,12 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
         const name = String(body.name || "").trim();
         if (!repoPath) return sendJson(res, 400, { ok: false, error: "请输入仓库目录路径" });
         if (!password) return sendJson(res, 400, { ok: false, error: "请输入仓库加密密码" });
+        if (fs.existsSync(path.join(repoPath, "config"))) {
+            return sendJson(res, 400, {
+                ok: false,
+                error: `目录 ${repoPath} 已是 restic 仓库，请更换新目录，或使用左侧「打开已有」直接解锁。`
+            });
+        }
 
         fs.mkdirSync(repoPath, { recursive: true });
         const startedAt = new Date().toISOString();
