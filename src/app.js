@@ -13,6 +13,8 @@ const state = {
     activeJob: null,
     jobEventSource: null,
     diffResult: null,
+    diffSnapA: "",
+    diffSnapB: "",
     pruneResult: null,
     statsResult: null,
     theme: "light",
@@ -112,21 +114,28 @@ async function refreshStatus({ selectFirstIfEmpty = true, retries = 1 } = {}) {
     throw lastErr;
 }
 
-async function loadSnapshots() {
+async function loadSnapshots({ forceRender = false } = {}) {
     const repo = getActiveRepo();
     if (!repo || !repo.unlocked) {
-        state.snapshots = [];
-        state.snapshotNodes = [];
-        render();
+        if (state.snapshots.length > 0 || state.snapshotNodes.length > 0 || forceRender) {
+            state.snapshots = [];
+            state.snapshotNodes = [];
+            render();
+        }
         return;
     }
+    const prevKey = state.snapshots.map((s) => s.id).join(",");
     const data = await api("GET", `/api/snapshots?repoPath=${encodeURIComponent(repo.path)}`);
-    state.snapshots = data.snapshots || [];
+    const nextSnaps = data.snapshots || [];
+    const nextKey = nextSnaps.map((s) => s.id).join(",");
+    state.snapshots = nextSnaps;
     if (state.selectedSnapshotId && !state.snapshots.some((s) => s.id === state.selectedSnapshotId || s.short_id === state.selectedSnapshotId)) {
         state.selectedSnapshotId = "";
         state.snapshotNodes = [];
     }
-    render();
+    if (forceRender || nextKey !== prevKey) {
+        render();
+    }
 }
 
 async function loadSnapshotFiles(snapshotId) {
@@ -1053,7 +1062,7 @@ function bindEvents() {
     }
 
     // Snapshots tab handlers
-    document.getElementById("btn-refresh-snaps")?.addEventListener("click", () => loadSnapshots());
+    document.getElementById("btn-refresh-snaps")?.addEventListener("click", () => loadSnapshots({ forceRender: true }));
     for (const b of document.querySelectorAll("[data-browse-snap]")) {
         b.addEventListener("click", () => loadSnapshotFiles(b.getAttribute("data-browse-snap")));
     }
@@ -1075,8 +1084,20 @@ function bindEvents() {
     const diffA = document.getElementById("diff-snap-a");
     const diffB = document.getElementById("diff-snap-b");
     if (diffA && diffB && state.snapshots.length >= 2) {
-        diffA.selectedIndex = 1;
-        diffB.selectedIndex = 0;
+        if (state.diffSnapA && state.snapshots.some((s) => s.id === state.diffSnapA)) {
+            diffA.value = state.diffSnapA;
+        } else {
+            diffA.selectedIndex = 1;
+            state.diffSnapA = diffA.value;
+        }
+        if (state.diffSnapB && state.snapshots.some((s) => s.id === state.diffSnapB)) {
+            diffB.value = state.diffSnapB;
+        } else {
+            diffB.selectedIndex = 0;
+            state.diffSnapB = diffB.value;
+        }
+        diffA.addEventListener("change", () => { state.diffSnapA = diffA.value; });
+        diffB.addEventListener("change", () => { state.diffSnapB = diffB.value; });
     }
     document.getElementById("btn-run-diff")?.addEventListener("click", async () => {
         const repo = getActiveRepo();
