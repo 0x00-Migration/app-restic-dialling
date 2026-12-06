@@ -15,7 +15,7 @@
   - 初始化、备份、列快照、文件浏览、恢复、diff、forget/prune、stats 和 check 全部走真实 `restic --json`；备份和恢复通过 `/api/jobs/:id/stream`（SSE）持续回传进度百分比、文件数、字节数与当前文件路径。
   - 密码不落盘：仓库密码只存在进程内存 Map 里并通过 `RESTIC_PASSWORD` 传给子进程，`$ACDE_APP_DATA/restic-state.json` 只记仓库路径、方案、历史和主题。锁定或重启后内存密码清空，需要重新输入解锁。
 - **前端界面**（`index.html`、`src/app.css`、`src/app.js`）
-  - 原项目只有 CLI，这里用原生 HTML/CSS/JS 写了 5 个标签页（备份、快照与恢复、快照对比、清理策略、仓库统计），附带目录选择器弹窗和深浅色切换，没有调用浏览器 `confirm()` / `prompt()`。
+  - 原项目只有 CLI，这里用原生 HTML/CSS/JS 写了 5 个标签页（备份、快照与恢复、快照对比、清理策略、仓库统计），附带目录选择器弹窗、中英文一键切换和深浅色切换，没有调用浏览器 `confirm()` / `prompt()`。
 
 ## 服务
 
@@ -52,6 +52,8 @@ acdev dev
    同时跑 `restic stats --mode restore-size` 和 `raw-data` 算出逻辑大小、实际去重占用、节省空间与去重倍率；点「完整性检查」执行 `restic check --json`。
 4. **常用备份方案与演练**（「备份」页右侧 +「模拟演练」按钮）
    把源目录、标签、排除规则存到 `restic-state.json`（不含密码），重启后仍在；「模拟演练」跑 `restic backup --dry-run` 预估本次改动。
+5. **中英文与深浅色一键切换**（右上角顶栏 `EN` / `中文`、`深色` / `浅色`）
+   全量标签页、弹窗、表格空状态与操作提示即时双语切换并持久化保存。
 
 ## 总管
 
